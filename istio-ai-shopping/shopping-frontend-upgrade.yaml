@@ -1,0 +1,105 @@
+# Updates existing shopping-demo ConfigMap only. Restart the four application deployments after applying.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shopping-app-code
+  namespace: shopping-demo
+data:
+  app.py: "import json,urllib.request,urllib.parse\nfrom http.server import BaseHTTPRequestHandler,HTTPServer\n\
+    PRODUCTS=[{\"id\":1,\"name\":\"Lenovo ThinkPad Laptop\",\"price\":850},{\"id\"\
+    :2,\"name\":\"Wireless Mouse\",\"price\":25},{\"id\":3,\"name\":\"Mechanical Keyboard\"\
+    ,\"price\":70},{\"id\":4,\"name\":\"USB-C Docking Station\",\"price\":120},{\"\
+    id\":5,\"name\":\"Noise-Cancelling Headphones\",\"price\":95}]\nHTML='<!doctype\
+    \ html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\"\
+    \ content=\"width=device-width,initial-scale=1\"><title>AKS Shop</title><style>body{margin:0;background:#f5f7fb;color:#18243a;font:16px\
+    \ system-ui}header{background:#172a49;color:white;padding:16px 5%;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}nav\
+    \ a{color:white;margin-left:18px;text-decoration:none}main{max-width:1050px;margin:24px\
+    \ auto;padding:0 18px}.hero{background:#e6edff;padding:25px;border-radius:16px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:15px}.card{background:white;border:1px\
+    \ solid #e2e8f0;border-radius:14px;padding:18px;box-shadow:0 2px 8px #172a4910}.price{font-size:22px;font-weight:bold;color:#155c49}button,.btn{border:0;background:#165cbb;color:white;border-radius:8px;padding:11px\
+    \ 14px;cursor:pointer;margin:4px 4px 4px 0;text-decoration:none;display:inline-block}button.secondary{background:#e8effb;color:#15375f}input{padding:12px;border:1px\
+    \ solid #bac6d7;border-radius:8px;width:min(100%,440px);box-sizing:border-box}h1{margin-top:0}.muted{color:#54657c}pre{white-space:pre-wrap;overflow-wrap:anywhere}#status{color:#9b241b}footer{text-align:center;color:#64748b;padding:30px}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px\
+    \ solid #ffbb45}</style></head><body><header><strong>\U0001F6CD\uFE0F AKS Shop\
+    \ | Istio Gateway Demo</strong><nav><a href=\"#/\">Shop</a><a href=\"#/recommend\"\
+    >AI Picks</a><a href=\"#/cart\">Cart (<span id=\"count\">0</span>)</a></nav></header><main\
+    \ id=\"view\" aria-live=\"polite\">Loading...</main><footer>Demo only. Payments\
+    \ are simulated. No real orders or card processing.</footer><script>\\nconst products=[{id:1,name:\\\
+    'Lenovo ThinkPad Laptop\\',price:850,desc:\\'Work and productivity laptop\\'},{id:2,name:\\\
+    'Wireless Mouse\\',price:25,desc:\\'Portable mouse for travel\\'},{id:3,name:\\\
+    'Mechanical Keyboard\\',price:70,desc:\\'Comfortable typing at your desk\\'},{id:4,name:\\\
+    'USB-C Docking Station\\',price:120,desc:\\'Connect displays and accessories\\\
+    '},{id:5,name:\\'Noise-Cancelling Headphones\\',price:95,desc:\\'Focus and travel\
+    \ audio\\'}];let cart={};let order=null;const view=document.getElementById(\\\
+    'view\\');const money=n=>\\'$\\'+n.toFixed(2);const item=id=>products.find(p=>p.id===Number(id));function\
+    \ count(){document.getElementById(\\'count\\').textContent=Object.values(cart).reduce((a,b)=>a+b,0)}function\
+    \ add(id){cart[id]=(cart[id]||0)+1;count();location.hash=\\'#/cart\\'}function\
+    \ remove(id){delete cart[id];count();render()}function total(){return products.reduce((sum,p)=>sum+p.price*(cart[p.id]||0),0)}function\
+    \ render(){count();let route=(location.hash||\\'#/\\').slice(2).split(\\'/\\');let\
+    \ page=route[0];if(!page){view.innerHTML=\\'<section class=\"hero\"><h1>Shop five\
+    \ useful tech products</h1><p>Browse, add to cart, get CPU AI suggestions, and\
+    \ simulate checkout.</p><a class=\"btn\" href=\"#/recommend\">Ask AI for suggestions</a></section><h2>Products</h2><section\
+    \ class=\"grid\">\\'+products.map(p=>`<article class=\"card\"><h3>${p.name}</h3><p\
+    \ class=\"muted\">${p.desc}</p><p class=\"price\">${money(p.price)}</p><a class=\"\
+    btn\" href=\"#/product/${p.id}\">Details</a><button class=\"secondary\" onclick=\"\
+    add(${p.id})\">Add to cart</button></article>`).join(\\'\\')+\\'</section>\\';return}if(page===\\\
+    'product\\'){let p=item(route[1]);view.innerHTML=p?`<article class=\"card\"><a\
+    \ href=\"#/\">\u2190 All products</a><h1>${p.name}</h1><p>${p.desc}</p><p class=\"\
+    price\">${money(p.price)}</p><button onclick=\"add(${p.id})\">Add to cart</button></article>`:\\\
+    '<p>Product not found.</p>\\';return}if(page===\\'cart\\'){let rows=products.filter(p=>cart[p.id]);view.innerHTML=\\\
+    '<h1>Your cart</h1>\\'+(rows.length?rows.map(p=>`<article class=\"card\"><strong>${p.name}</strong>\
+    \ \xD7 ${cart[p.id]} = ${money(p.price*cart[p.id])} <button class=\"secondary\"\
+    \ onclick=\"remove(${p.id})\">Remove</button></article>`).join(\\'\\')+`<h2>Total:\
+    \ ${money(total())}</h2><a class=\"btn\" href=\"#/checkout\">Continue to checkout</a>`:\\\
+    '<p>Cart is empty.</p><a href=\"#/\">Browse products</a>\\');return}if(page===\\\
+    'checkout\\'){if(!Object.keys(cart).length){location.hash=\\'#/cart\\';return}view.innerHTML=`<h1>Checkout</h1><div\
+    \ class=\"card\"><p>Items: ${Object.values(cart).reduce((a,b)=>a+b,0)}</p><h2>Total:\
+    \ ${money(total())}</h2><p class=\"muted\">This is a fake payment. No credit card\
+    \ or personal information is needed.</p><button id=\"payBtn\">Simulate payment</button><p\
+    \ id=\"status\" role=\"status\"></p></div>`;document.getElementById(\\'payBtn\\\
+    ').addEventListener(\\'click\\',pay);return}if(page===\\'confirmation\\'){view.innerHTML=order?`<article\
+    \ class=\"card\"><h1>\u2705 Test order confirmed</h1><p>Simulated payment succeeded.\
+    \ No money was charged.</p><p>Order total: ${money(order.total)}</p><p>Items:\
+    \ ${order.items.map(p=>p.name+\\' \xD7 \\'+p.qty).join(\\', \\')}</p><a href=\"\
+    #/\">Back to shop</a></article>`:\\'<p>No completed test order.</p>\\';return}if(page===\\\
+    'recommend\\'){view.innerHTML=\\'<h1>AI product recommendations</h1><p>Ask TinyLlama\
+    \ to recommend from our five products. CPU inference may take time.</p><input\
+    \ id=\"prompt\" maxlength=\"250\" placeholder=\"e.g. I travel and work on my laptop\"\
+    \ aria-label=\"Shopping preferences\"><button id=\"ask\">Recommend</button><article\
+    \ class=\"card\"><p id=\"response\" aria-live=\"polite\">Enter your preferences\
+    \ above.</p></article>\\';document.getElementById(\\'ask\\').addEventListener(\\\
+    'click\\',recommend);return}view.innerHTML=\\'<p>Page not found. <a href=\"#/\"\
+    >Go home</a></p>\\'}\\nasync function pay(){let b=document.getElementById(\\'payBtn\\\
+    ');b.disabled=true;let st=document.getElementById(\\'status\\');st.textContent=\\\
+    'Processing test order...\\';try{let ids=Object.keys(cart);for(let id of ids){let\
+    \ r=await fetch(\\'/api/pay\\',{method:\\'POST\\',headers:{\\'Content-Type\\':\\\
+    'application/json\\'},body:JSON.stringify({product_id:Number(id)})});let data=await\
+    \ r.json();if(!r.ok||data.status!==\\'simulated_success\\'||data.charged!==false)throw\
+    \ Error(\\'Payment simulation failed\\')}order={total:total(),items:products.filter(p=>cart[p.id]).map(p=>({...p,qty:cart[p.id]}))};cart={};location.hash=\\\
+    '#/confirmation\\'}catch(e){st.textContent=e.message;b.disabled=false}}\\nasync\
+    \ function recommend(){let q=document.getElementById(\\'prompt\\').value.trim();let\
+    \ target=document.getElementById(\\'response\\');if(!q){target.textContent=\\\
+    'Please enter a preference.\\';return}target.textContent=\\'Generating recommendation\
+    \ on CPU...\\';try{let r=await fetch(\\'/api/recommend?query=\\'+encodeURIComponent(q));let\
+    \ data=await r.json();if(!r.ok)throw Error(data.error||\\'AI unavailable\\');target.textContent=(data.suggestion||\\\
+    'No suggestion\\')+\\'\\\\n\\\\nNote: AI suggestions can be inaccurate; compare\
+    \ against the five products.\\'}catch(e){target.textContent=\\'AI unavailable:\
+    \ \\'+e.message}}\\nwindow.addEventListener(\\'hashchange\\',render);render();</script></body></html>'\n\
+    class Handler(BaseHTTPRequestHandler):\n def respond(self,data,status=200,ctype='application/json'):\n\
+    \  body=(json.dumps(data) if ctype=='application/json' else data).encode();self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)\n\
+    \ def do_GET(self):\n  p=urllib.parse.urlsplit(self.path)\n  if p.path=='/healthz':return\
+    \ self.respond({'ok':True})\n  if p.path=='/products':return self.respond(PRODUCTS)\n\
+    \  if p.path=='/':return self.respond(HTML,ctype='text/html; charset=utf-8')\n\
+    \  if p.path=='/recommend':\n   q=urllib.parse.parse_qs(p.query).get('query',[''])[0][:250]\n\
+    \   if not q:return self.respond({'error':'Enter shopping preferences'},400)\n\
+    \   prompt='Recommend one or two items ONLY from this catalog: '+json.dumps(PRODUCTS)+'.\
+    \ User preference: '+q+'. Briefly explain. Do not invent items or prices.'\n \
+    \  try:\n    data=json.dumps({'model':'tinyllama:v1','prompt':prompt,'stream':False,'options':{'num_predict':100}}).encode()\n\
+    \    req=urllib.request.Request('http://ollama:11434/api/generate',data=data,headers={'Content-Type':'application/json'})\n\
+    \    with urllib.request.urlopen(req,timeout=90) as r:answer=json.load(r)['response']\n\
+    \    return self.respond({'model':'tinyllama:v1','suggestion':answer})\n   except\
+    \ Exception:return self.respond({'error':'CPU model unavailable or timed out'},503)\n\
+    \  return self.respond({'error':'Not found'},404)\n def do_POST(self):\n  if self.path!='/pay':return\
+    \ self.respond({'error':'Not found'},404)\n  try:\n   n=int(self.headers.get('Content-Length','0'))\n\
+    \   if n>4096:return self.respond({'error':'Request too large'},413)\n   pid=json.loads(self.rfile.read(n)).get('product_id')\n\
+    \   p=next((x for x in PRODUCTS if x['id']==pid),None)\n   if not p:return self.respond({'error':'Invalid\
+    \ product'},400)\n   return self.respond({'status':'simulated_success','product':p['name'],'amount_usd':p['price'],'charged':False})\n\
+    \  except Exception:return self.respond({'error':'Invalid request'},400)\nHTTPServer(('0.0.0.0',8080),Handler).serve_forever()\n"

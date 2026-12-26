@@ -1,0 +1,462 @@
+# Istio Gateway API demo for Azure Local AKS
+# Prerequisites: install Istio minimal profile and Gateway API CRDs separately.
+# Test only: HTTP, fake payments, ephemeral CPU model; no real card data.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopping-demo
+  labels:
+    istio-injection: disabled
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shopping-app-code
+  namespace: shopping-demo
+data:
+  app.py: "import json,os,urllib.request\nfrom http.server import BaseHTTPRequestHandler,HTTPServer\n\
+    PRODUCTS=[{\"id\":1,\"name\":\"Lenovo ThinkPad Laptop\",\"price\":850,\"tags\"\
+    :\"work laptop productivity\"},{\"id\":2,\"name\":\"Wireless Mouse\",\"price\"\
+    :25,\"tags\":\"portable laptop mouse\"},{\"id\":3,\"name\":\"Mechanical Keyboard\"\
+    ,\"price\":70,\"tags\":\"typing desk keyboard\"},{\"id\":4,\"name\":\"USB-C Docking\
+    \ Station\",\"price\":120,\"tags\":\"connectivity laptop desk\"},{\"id\":5,\"\
+    name\":\"Noise-Cancelling Headphones\",\"price\":95,\"tags\":\"travel music focus\"\
+    }]\nclass Handler(BaseHTTPRequestHandler):\n def respond(self,data,status=200,ctype='application/json'):\n\
+    \  body=(json.dumps(data) if ctype=='application/json' else data).encode();self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)\n\
+    \ def do_GET(self):\n  import urllib.parse\n  p=urllib.parse.urlsplit(self.path)\n\
+    \  if p.path=='/healthz':return self.respond({'ok':True})\n  if p.path=='/products':return\
+    \ self.respond(PRODUCTS)\n  if p.path=='/':\n   html='<!doctype html><html><head><meta\
+    \ name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>AKS\
+    \ Shopping Demo</title><style>body{font:16px system-ui;max-width:760px;margin:30px\
+    \ auto;padding:16px}button,input{padding:10px;margin:5px}li{padding:8px}</style></head><body><h1>AKS\
+    \ Shopping Demo</h1><p>Five products, simulated payment, CPU AI recommendations.</p><h2>Browse</h2><ul\
+    \ id=\"items\"></ul><h2>AI Recommendations</h2><input id=\"query\" placeholder=\"\
+    e.g. I work while travelling\"><button onclick=\"recommend()\">Recommend</button><pre\
+    \ id=\"rec\"></pre><h2>Test Checkout</h2><input id=\"item\" type=\"number\" min=\"\
+    1\" max=\"5\" value=\"1\"><button onclick=\"pay()\">Simulate payment</button><pre\
+    \ id=\"pay\"></pre><script>fetch(\\'/api/products\\').then(r=>r.json()).then(a=>document.getElementById(\\\
+    'items\\').innerHTML=a.map(x=>`<li>${x.id}. ${x.name} - $${x.price}</li>`).join(\\\
+    '\\')).catch(e=>document.getElementById(\\'items\\').textContent=e);async function\
+    \ recommend(){let r=await fetch(\\'/api/recommend?query=\\'+encodeURIComponent(document.getElementById(\\\
+    'query\\').value));document.getElementById(\\'rec\\').textContent=JSON.stringify(await\
+    \ r.json(),null,2)}async function pay(){let r=await fetch(\\'/api/pay\\',{method:\\\
+    'POST\\',headers:{\\'Content-Type\\':\\'application/json\\'},body:JSON.stringify({product_id:Number(document.getElementById(\\\
+    'item\\').value)})});document.getElementById(\\'pay\\').textContent=JSON.stringify(await\
+    \ r.json(),null,2)}</script></body></html>'\n   return self.respond(html,ctype='text/html;\
+    \ charset=utf-8')\n  if p.path=='/recommend':\n   q=urllib.parse.parse_qs(p.query).get('query',[''])[0][:250]\n\
+    \   if not q:return self.respond({'error':'Enter a shopping preference'},400)\n\
+    \   prompt='Recommend one or two products only from this catalog: '+json.dumps(PRODUCTS)+'.\
+    \ User preference: '+q+'. Give a short explanation. Do not invent products or\
+    \ prices.'\n   try:\n    data=json.dumps({'model':'tinyllama:v1','prompt':prompt,'stream':False,'options':{'num_predict':100}}).encode()\n\
+    \    req=urllib.request.Request('http://ollama:11434/api/generate',data=data,headers={'Content-Type':'application/json'})\n\
+    \    with urllib.request.urlopen(req,timeout=90) as r:answer=json.load(r)['response']\n\
+    \    return self.respond({'catalog':PRODUCTS,'model':'tinyllama:v1','suggestion':answer,'note':'AI\
+    \ text may be inaccurate; verify against catalog.'})\n   except Exception as e:return\
+    \ self.respond({'error':'CPU model not ready','detail':str(e)},503)\n  return\
+    \ self.respond({'error':'Not found'},404)\n def do_POST(self):\n  if self.path!='/pay':return\
+    \ self.respond({'error':'Not found'},404)\n  try:\n   n=int(self.headers.get('Content-Length','0'))\n\
+    \   if n>4096: return self.respond({'error':'Request too large'},413)\n   product_id=json.loads(self.rfile.read(n)).get('product_id')\n\
+    \   product=next((x for x in PRODUCTS if x['id']==product_id),None)\n   if not\
+    \ product:return self.respond({'error':'Invalid product ID'},400)\n   return self.respond({'status':'simulated_success','product':product['name'],'amount_usd':product['price'],'charged':False})\n\
+    \  except Exception:return self.respond({'error':'Invalid JSON'},400)\nHTTPServer(('0.0.0.0',8080),Handler).serve_forever()\n"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: shopping-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app: frontend
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      containers:
+      - name: server
+        image: python:3.12-alpine
+        command:
+        - python
+        - -u
+        - /app/app.py
+        ports:
+        - containerPort: 8080
+        resources:
+          requests:
+            cpu: 25m
+            memory: 48Mi
+          limits:
+            cpu: 300m
+            memory: 128Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        volumeMounts:
+        - name: code
+          mountPath: /app
+      volumes:
+      - name: code
+        configMap:
+          name: shopping-app-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: shopping-demo
+spec:
+  selector:
+    app: frontend
+  ports:
+  - port: 80
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: browse
+  namespace: shopping-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app: browse
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      containers:
+      - name: server
+        image: python:3.12-alpine
+        command:
+        - python
+        - -u
+        - /app/app.py
+        ports:
+        - containerPort: 8080
+        resources:
+          requests:
+            cpu: 25m
+            memory: 48Mi
+          limits:
+            cpu: 300m
+            memory: 128Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        volumeMounts:
+        - name: code
+          mountPath: /app
+      volumes:
+      - name: code
+        configMap:
+          name: shopping-app-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: browse
+  namespace: shopping-demo
+spec:
+  selector:
+    app: browse
+  ports:
+  - port: 80
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment
+  namespace: shopping-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app: payment
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      containers:
+      - name: server
+        image: python:3.12-alpine
+        command:
+        - python
+        - -u
+        - /app/app.py
+        ports:
+        - containerPort: 8080
+        resources:
+          requests:
+            cpu: 25m
+            memory: 48Mi
+          limits:
+            cpu: 300m
+            memory: 128Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        volumeMounts:
+        - name: code
+          mountPath: /app
+      volumes:
+      - name: code
+        configMap:
+          name: shopping-app-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+  namespace: shopping-demo
+spec:
+  selector:
+    app: payment
+  ports:
+  - port: 80
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recommend
+  namespace: shopping-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app: recommend
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      containers:
+      - name: server
+        image: python:3.12-alpine
+        command:
+        - python
+        - -u
+        - /app/app.py
+        ports:
+        - containerPort: 8080
+        resources:
+          requests:
+            cpu: 25m
+            memory: 48Mi
+          limits:
+            cpu: 300m
+            memory: 128Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        volumeMounts:
+        - name: code
+          mountPath: /app
+      volumes:
+      - name: code
+        configMap:
+          name: shopping-app-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: recommend
+  namespace: shopping-demo
+spec:
+  selector:
+    app: recommend
+  ports:
+  - port: 80
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  namespace: shopping-demo
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ollama
+  template:
+    metadata:
+      labels:
+        app: ollama
+    spec:
+      containers:
+      - name: ollama
+        image: ollama/ollama:0.6.8
+        ports:
+        - containerPort: 11434
+        env:
+        - name: OLLAMA_NUM_PARALLEL
+          value: '1'
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: '2'
+            memory: 3Gi
+        volumeMounts:
+        - name: models
+          mountPath: /root/.ollama
+        startupProbe:
+          tcpSocket:
+            port: 11434
+          failureThreshold: 60
+          periodSeconds: 5
+      initContainers:
+      - name: model-pull
+        image: ollama/ollama:0.6.8
+        command:
+        - /bin/sh
+        - -c
+        - ollama serve & pid=$!; sleep 5; ollama pull tinyllama:v1; kill $pid; wait
+          $pid || true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        volumeMounts:
+        - name: models
+          mountPath: /root/.ollama
+      volumes:
+      - name: models
+        emptyDir:
+          sizeLimit: 3Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: shopping-demo
+spec:
+  selector:
+    app: ollama
+  ports:
+  - port: 11434
+    targetPort: 11434
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: shopping-gateway
+  namespace: shopping-demo
+spec:
+  gatewayClassName: istio
+  listeners:
+  - name: http
+    protocol: HTTP
+    port: 80
+    allowedRoutes:
+      namespaces:
+        from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: home
+  namespace: shopping-demo
+spec:
+  parentRefs:
+  - name: shopping-gateway
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+    - name: frontend
+      port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: products
+  namespace: shopping-demo
+spec:
+  parentRefs:
+  - name: shopping-gateway
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /api/products
+    backendRefs:
+    - name: browse
+      port: 80
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplacePrefixMatch
+          replacePrefixMatch: /products
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: recommend
+  namespace: shopping-demo
+spec:
+  parentRefs:
+  - name: shopping-gateway
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /api/recommend
+    backendRefs:
+    - name: recommend
+      port: 80
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplacePrefixMatch
+          replacePrefixMatch: /recommend
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: payment
+  namespace: shopping-demo
+spec:
+  parentRefs:
+  - name: shopping-gateway
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /api/pay
+    backendRefs:
+    - name: payment
+      port: 80
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplacePrefixMatch
+          replacePrefixMatch: /pay
